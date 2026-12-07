@@ -2231,6 +2231,15 @@ textarea{resize:vertical;min-height:54px}
 .auth-logo p{font-size:14px;color:var(--txt2);margin-top:4px}
 .divider{display:flex;align-items:center;gap:10px;color:var(--txt3);font-size:13px}
 .divider::before,.divider::after{content:'';flex:1;height:.5px;background:var(--brd)}
+.vc-wrap{margin:0 0 8px}
+.vc-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:8px;margin-top:6px}
+.vc-card{background:var(--bg);border:.5px solid var(--brd);border-radius:var(--rad,10px);padding:8px 10px}
+.vc-h{font-size:12px;font-weight:600;color:#854F0B;text-transform:uppercase;letter-spacing:.04em;margin-bottom:4px}
+.vc-r{display:flex;gap:8px;padding:2px 0;font-size:14px;line-height:1.35}
+.vc-p{color:var(--txt2);min-width:62px;flex-shrink:0;font-size:13px}
+.vc-v{color:var(--txt);flex:1;word-break:break-word}
+.vc-top{font-size:14px;color:var(--txt2);margin:2px 0 2px}
+.vc-load{font-size:13px;color:var(--txt2);padding:6px 0}
 .search-card{background:var(--bg);border:.5px solid var(--brd);border-radius:var(--radlg);padding:1rem;margin-bottom:10px}
 .search-card-header{display:flex;align-items:center;gap:8px;padding-bottom:8px;margin-bottom:4px;border-bottom:.5px solid var(--brd)}
 .search-card-word{font-size:20px;font-weight:500;color:var(--txt);flex:1}
@@ -4115,16 +4124,106 @@ function renderList(){
     const listName=getWordListName(x._id);
     const isFav=listName!==null;
     const chk=window._bulkMode?`<input type="checkbox" style="width:22px;height:22px;flex:none" ${window._bulkSel.has(x._id)?'checked':''} onclick="bulkToggle('${x._id}','${x._col}',this.checked)">`:'';
-    return `<div class="wli">${chk}<div class="wli-l"><div class="wli-w">${x.word}</div><div class="wli-t">${x.tr||''}${x.plural?' · Pl: '+x.plural:''}</div></div>
+    const isV=x.type==='verb';
+    const lclick=isV?` onclick="toggleVerbRow('${x._id}')" style="cursor:pointer"`:'';
+    const chev=isV?`<i class="ti ${window._openVerbs.has(x._id)?'ti-chevron-up':'ti-chevron-down'}" id="vch-${x._id}" style="color:var(--txt3);font-size:16px"></i>`:'';
+    return `<div class="vrow"><div class="wli">${chk}<div class="wli-l"${lclick}><div class="wli-w">${x.word}</div><div class="wli-t">${x.tr||''}${x.plural?' · Pl: '+x.plural:''}</div></div>${isV?`<span${lclick}>${chev}</span>`:''}
       ${listName?`<span style="font-size:11px;padding:2px 6px;border-radius:99px;background:var(--acl);color:var(--ac);cursor:pointer" onclick="openListPicker('${x._id}','${x._col}')" title="Liste ändern">${listName}</span>`:''}
       <button class="btn sm" style="font-size:18px;padding:3px 7px;color:${isFav?'#E0457B':'var(--txt3)'}" onclick="toggleFavorite('${x._id}','${x._col}')" title="Favorit"><i class="ti ${isFav?'ti-heart-filled':'ti-heart'}"></i></button>
-      <button class="delbtn" onclick="delWord('${x._id}','${x._col}')" aria-label="Löschen"><i class="ti ti-trash"></i></button></div>`;
+      <button class="delbtn" onclick="delWord('${x._id}','${x._col}')" aria-label="Löschen"><i class="ti ti-trash"></i></button></div>${isV?`<div class="vc-wrap" id="vcw-${x._id}"></div>`:''}</div>`;
   }).join('');
+  filtered.forEach(x=>{if(x.type==='verb'&&window._openVerbs.has(x._id))window.fillVerbPanel(x._id);});
 }
 
+
+// ===== FIIL ÇEKİMİ: tam tablo (tüm şahıslar x tüm zamanlar) =====
+(function(){
+  const PR=['ich','du','er','wir','ihr','sie'];
+  const PL={ich:'ich',du:'du',er:'er/sie/es',wir:'wir',ihr:'ihr',sie:'sie/Sie'};
+  const REFL=['mich','dich','sich','uns','euch','sich'];
+  const HABEN=['habe','hast','hat','haben','habt'], SEIN=['bin','bist','ist','sind','seid'];
+  const WERDEN=['werde','wirst','wird','werden','werdet'];
+  const HATTE=['hatte','hattest','hatten','hattet'], WAR=['war','warst','waren','wart'];
+  const AUX={haben:['habe','hast','hat','haben','habt','haben'],sein:['bin','bist','ist','sind','seid','sind'],
+             werden:['werde','wirst','wird','werden','werdet','werden'],
+             hatte:['hatte','hattest','hatte','hatten','hattet','hatten'],war:['war','warst','war','waren','wart','waren']};
+  const split=str=>{const m=String(str||'').trim().match(/^(\S+)(?:\s+(.*))?$/);return m?[m[1],m[2]||'']:null;};
+  const refl=(t,i)=>t.replace(/\bsich\b/g,REFL[i]);
+  const build=(auxKey,rest)=>AUX[auxKey].map((a,i)=>refl(a+(rest?' '+rest:''),i));
+  // Hilfsverb + Rest aus einer gespeicherten Form (beliebige Person) erkennen
+  function fromAux(str,table){
+    const sp=split(str);if(!sp)return null;const f=sp[0].toLowerCase();
+    for(const [key,forms] of table){if(forms.includes(f))return build(key,sp[1]);}
+    return null;
+  }
+  function pret(str){
+    const sp=split(str);if(!sp)return null;const f=sp[0],r=sp[1];
+    const e=/e$/i.test(f);
+    const du=(/[dt]$/i.test(f)&&!e)?f+'est':(/[sßxz]$/i.test(f)?f+'t':f+'st');
+    const wir=e?f+'n':f+'en';
+    const ihr=e?f+'t':(/[dt]$/i.test(f)?f+'et':f+'t');
+    const forms=[f,du,f,wir,ihr,wir];
+    return forms.map((x,i)=>refl(x+(r?' '+r:''),i));
+  }
+  window.verbConjugation=function(w){
+    const p=w.praesens||{};
+    const T=[];
+    const pr=PR.map(k=>p[k]||'');
+    if(pr.some(x=>x))T.push({id:'praesens',lbl:'Präsens',rows:pr});
+    if(w.praeteritum){const r=pret(w.praeteritum);if(r)T.push({id:'praeteritum',lbl:'Präteritum',rows:r});}
+    if(w.perfekt){const r=fromAux(w.perfekt,[['haben',HABEN],['sein',SEIN]]);T.push({id:'perfekt',lbl:'Perfekt',rows:r||[w.perfekt,'','','','','']});}
+    if(w.plusquam){const r=fromAux(w.plusquam,[['hatte',HATTE],['war',WAR],['haben',HABEN],['sein',SEIN]]);T.push({id:'plusquam',lbl:'Plusquamperfekt',rows:r||[w.plusquam,'','','','','']});}
+    if(w.futur1){const r=fromAux(w.futur1,[['werden',WERDEN]]);T.push({id:'futur1',lbl:'Futur I',rows:r||[w.futur1,'','','','','']});}
+    if(w.futur2){const r=fromAux(w.futur2,[['werden',WERDEN]]);T.push({id:'futur2',lbl:'Futur II',rows:r||[w.futur2,'','','','','']});}
+    return T;
+  };
+  const esc=t=>String(t==null?'':t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  window.buildVerbConj=function(w,withHead){
+    const T=window.verbConjugation(w);
+    if(!T.length)return '<div class="vc-load">Keine Konjugation vorhanden.</div>';
+    let h='';
+    if(withHead)h+='<div class="vc-top"><b>'+esc(w.word)+'</b>'+(w.tr?' — '+esc(w.tr):'')+'</div>';
+    h+='<div class="vc-grid">'+T.map(t=>'<div class="vc-card"><div class="vc-h">'+t.lbl+'</div>'+
+      t.rows.map((v,i)=>v?'<div class="vc-r"><span class="vc-p">'+PL[PR[i]]+'</span><span class="vc-v">'+esc(v)+'</span></div>':'').join('')+'</div>').join('')+'</div>';
+    return h;
+  };
+  // Detay (Konjugation) bei Bedarf nachladen
+  const loading={};
+  window.ensureVerbDetail=function(w){
+    if(w.praesens||w._detailFailed)return Promise.resolve(w);
+    if(loading[w._id])return loading[w._id];
+    loading[w._id]=window._azureCall({action:'getWordDetail',_id:w._id,_col:w._col}).then(res=>{
+      if(res&&res.success){
+        Object.assign(w,res.word);
+        const orig=(window._words||[]).find(x=>x._id===w._id);
+        if(orig&&orig!==w)Object.assign(orig,res.word);
+      }else w._detailFailed=true;
+      delete loading[w._id];return w;
+    }).catch(()=>{w._detailFailed=true;delete loading[w._id];return w;});
+    return loading[w._id];
+  };
+  // Alle Wörter: Verb-Zeile auf-/zuklappen
+  window._openVerbs=window._openVerbs||new Set();
+  window.fillVerbPanel=function(id){
+    const el=document.getElementById('vcw-'+id);if(!el)return;
+    const ch=document.getElementById('vch-'+id);
+    const open=window._openVerbs.has(id);
+    if(ch)ch.className='ti '+(open?'ti-chevron-up':'ti-chevron-down');
+    if(!open){el.innerHTML='';return;}
+    const w=(window._words||[]).find(x=>x._id===id);if(!w)return;
+    if(w.praesens){el.innerHTML=window.buildVerbConj(w,false);return;}
+    if(w._detailFailed){el.innerHTML='<div class="vc-load">Konjugation nicht verfügbar.</div>';return;}
+    el.innerHTML='<div class="vc-load">Konjugation wird geladen…</div>';
+    window.ensureVerbDetail(w).then(()=>window.fillVerbPanel(id));
+  };
+  window.toggleVerbRow=function(id){
+    if(window._openVerbs.has(id))window._openVerbs.delete(id);else window._openVerbs.add(id);
+    window.fillVerbPanel(id);
+  };
+})();
 // ARAMA
-function doSearch(){const q=document.getElementById('search-inp').value.trim().toLowerCase();const res=document.getElementById('search-results');const empty=document.getElementById('search-empty');const hint=document.getElementById('search-hint');if(!q){res.innerHTML='';empty.classList.add('hidden');hint.classList.remove('hidden');return;}hint.classList.add('hidden');const w=window._words||[];const found=w.filter(x=>(x.word||'').toLowerCase().includes(q)||(x.tr||'').toLowerCase().includes(q));if(!found.length){res.innerHTML='';empty.classList.remove('hidden');return;}empty.classList.add('hidden');res.innerHTML=found.map(x=>buildSearchCard(x)).join('');}
-function buildSearchCard(w){const typeLabel=w.type==='noun'?'Nomen':w.type==='verb'?'Verb':w.type==='pron'?'Pronomen':'Adjektiv';const typeClass=w.type==='noun'?'noun':w.type==='verb'?'verb':'adj';let rows='';const row=(lbl,val)=>val?'<div class="search-row"><span class="search-row-lbl">'+lbl+'</span><span class="search-row-val">'+val+'</span></div>':'';if(w.type==='noun'){rows+=row('Singular',w.word);rows+=row('Plural',w.plural||'—');rows+=row('Türkisch',w.tr);rows+=row('Stufe',w.level);rows+=row('Kapitel',w.chapter);}else if(w.type==='verb'){rows+=row('Infinitiv',w.word);rows+=row('Türkisch',w.tr);if(w.praesens){rows+=row('ich',w.praesens.ich);rows+=row('du',w.praesens.du);rows+=row('er/sie/es',w.praesens.er);rows+=row('wir',w.praesens.wir);rows+=row('ihr',w.praesens.ihr);rows+=row('sie/Sie',w.praesens.sie);}rows+=row('Perfekt',w.perfekt);rows+=row('Präteritum',w.praeteritum);rows+=row('Futur I',w.futur1);rows+=row('Futur II',w.futur2);rows+=row('Plusquamperfekt',w.plusquam);rows+=row('Stufe',w.level);rows+=row('Kapitel',w.chapter);}else{rows+=row('Wort',w.word);rows+=row('Türkisch',w.tr);rows+=row('Zusatzinfo',w.extra);rows+=row('Stufe',w.level);rows+=row('Kapitel',w.chapter);}rows+=row('Benutzer',w.kullanici);const isFav=getWordListName(w._id)!==null;const heartIcon=isFav?'ti-heart-filled':'ti-heart';const heartColor=isFav?'#E0457B':'var(--txt3)';const favBtn='<button class="btn sm" style="font-size:18px;padding:3px 7px;color:'+heartColor+'" onclick="event.stopPropagation();openListPicker(\'' + w._id + '\',\'' + w._col + '\')" title="Favorit"><i class="ti '+heartIcon+'"></i></button>';return'<div class="search-card"><div class="search-card-header"><span class="search-card-word">'+w.word+'</span><span style="display:flex;align-items:center;gap:6px"><span class="search-card-type '+typeClass+'">'+typeLabel+'</span>'+favBtn+'</span></div>'+rows+'</div>';}
+function doSearch(){const q=document.getElementById('search-inp').value.trim().toLowerCase();const res=document.getElementById('search-results');const empty=document.getElementById('search-empty');const hint=document.getElementById('search-hint');if(!q){res.innerHTML='';empty.classList.add('hidden');hint.classList.remove('hidden');return;}hint.classList.add('hidden');const w=window._words||[];const found=w.filter(x=>(x.word||'').toLowerCase().includes(q)||(x.tr||'').toLowerCase().includes(q));if(!found.length){res.innerHTML='';empty.classList.remove('hidden');return;}empty.classList.add('hidden');res.innerHTML=found.map(x=>buildSearchCard(x)).join('');found.filter(x=>x.type==='verb'&&!x.praesens&&!x._detailFailed).slice(0,12).forEach(x=>{window.ensureVerbDetail(x).then(()=>{const el=document.getElementById('sc-'+x._id);if(el)el.outerHTML=buildSearchCard(x);});});}
+function buildSearchCard(w){const typeLabel=w.type==='noun'?'Nomen':w.type==='verb'?'Verb':w.type==='pron'?'Pronomen':'Adjektiv';const typeClass=w.type==='noun'?'noun':w.type==='verb'?'verb':'adj';let rows='';const row=(lbl,val)=>val?'<div class="search-row"><span class="search-row-lbl">'+lbl+'</span><span class="search-row-val">'+val+'</span></div>':'';if(w.type==='noun'){rows+=row('Singular',w.word);rows+=row('Plural',w.plural||'—');rows+=row('Türkisch',w.tr);rows+=row('Stufe',w.level);rows+=row('Kapitel',w.chapter);}else if(w.type==='verb'){rows+=row('Infinitiv',w.word);rows+=row('Türkisch',w.tr);rows+=row('Stufe',w.level);rows+=row('Kapitel',w.chapter);rows+='<div class="vc-wrap">'+(w.praesens?window.buildVerbConj(w,false):(w._detailFailed?'<div class="vc-load">Konjugation nicht verfügbar.</div>':'<div class="vc-load">Konjugation wird geladen…</div>'))+'</div>';}else{rows+=row('Wort',w.word);rows+=row('Türkisch',w.tr);rows+=row('Zusatzinfo',w.extra);rows+=row('Stufe',w.level);rows+=row('Kapitel',w.chapter);}rows+=row('Benutzer',w.kullanici);const isFav=getWordListName(w._id)!==null;const heartIcon=isFav?'ti-heart-filled':'ti-heart';const heartColor=isFav?'#E0457B':'var(--txt3)';const favBtn='<button class="btn sm" style="font-size:18px;padding:3px 7px;color:'+heartColor+'" onclick="event.stopPropagation();openListPicker(\'' + w._id + '\',\'' + w._col + '\')" title="Favorit"><i class="ti '+heartIcon+'"></i></button>';return'<div class="search-card" id="sc-'+w._id+'"><div class="search-card-header"><span class="search-card-word">'+w.word+'</span><span style="display:flex;align-items:center;gap:6px"><span class="search-card-type '+typeClass+'">'+typeLabel+'</span>'+favBtn+'</span></div>'+rows+'</div>';}
 
 // SES
 function speak(t,slow){if(!t)return;const u=new SpeechSynthesisUtterance(t);u.lang='de-DE';u.rate=slow?0.3:0.85;speechSynthesis.cancel();speechSynthesis.speak(u);}
