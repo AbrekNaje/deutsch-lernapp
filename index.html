@@ -86,6 +86,10 @@ function _hideLoading() {
 }
 
 async function azureCall(body) {
+  // Kelime detayı ve metin çevirisi kullanıcının ana diline göre gelsin
+  if ((body.action === 'getWordDetail' || body.action === 'getText') && !body.anaAil && window._userProfile && window._userProfile.anaAil) {
+    body = Object.assign({ anaAil: window._userProfile.anaAil }, body);
+  }
   const res = await fetch(AZURE_API + '/words', {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
@@ -1904,7 +1908,9 @@ window.startTextTest = async function(id) {
     if (res.success) {
       const parts = window.splitTextTr(res.text.Icerik);
       res.text.Icerik = parts.de;                       // sesli okuma ve telaffuz testi sadece Almanca bölümü kullanır
-      res.text.Ceviri = parts.tr || res.text.CeviriIcerik || '';
+      // Çeviri sunucudan kullanıcının diline göre gelir (TextTranslations); eski ayraçlı kayıtlar sadece Türkçe kullanıcılara gösterilir
+      const myLang = (window._userProfile && window._userProfile.anaAil) || 'tr';
+      res.text.Ceviri = res.text.Ceviri || (myLang === 'tr' ? parts.tr : '') || '';
       ttCurrentText = res.text;
       document.getElementById('tt-title').textContent = res.text.Baslik;
       renderSpeakerText(document.getElementById('tt-content'), res.text.Icerik);
