@@ -98,6 +98,12 @@ async function azureCall(body) {
   return await res.json();
 }
 window._azureCall = azureCall;
+// Kapitel/Bolum sıralaması: önce metin kısmı, sonra sondaki sayı (Kapitel 2 < Kapitel 10)
+window.chapterCmp = function(a, b) {
+  const key = s => { const m = String(s).match(/^(.*?)(\d+)\s*$/); return m ? [m[1].trim(), Number(m[2])] : [String(s), 0]; };
+  const pa = key(a), pb = key(b);
+  return pa[0].localeCompare(pb[0], 'de') || pa[1] - pb[1];
+};
 
 // Auth state listener
 onAuthStateChanged(auth, async (user) => {
@@ -655,6 +661,22 @@ window.masterProgramChange = async function() {
   } catch(e) { toast('Fehler: ' + e.message, false); }
 };
 
+window.masterSeviyeChange = async function() {
+  const seviye = document.getElementById('mi-seviye').value;
+  const programAdi = document.getElementById('mi-program').value;
+  try {
+    const res = await azureCall({ action: 'masterPreview', tur: 'all', seviye, bolum: 'all', programAdi });
+    if (res.success) {
+      const sel = document.getElementById('mi-bolum');
+      const cur = sel.value;
+      const bolumler = res.bolumler.slice().sort(window.chapterCmp);
+      sel.innerHTML = '<option value="all">Alle</option>' + bolumler.map(b => `<option value="${b}">${b}</option>`).join('');
+      sel.value = bolumler.map(String).includes(String(cur)) ? cur : 'all';
+    }
+  } catch(e) {}
+  window.masterPreviewUpdate();
+};
+
 window.masterPreviewUpdate = async function() {
   const tur = document.getElementById('mi-tur').value;
   const seviye = document.getElementById('mi-seviye').value;
@@ -894,6 +916,17 @@ window.artikelFilterUpdate = function() {
   );
   const el = document.getElementById('as-preview');
   if (el) el.textContent = filtered.length + ' Nomen verfügbar';
+};
+
+window.artikelLevelChange = function() {
+  const lv = document.getElementById('as-level').value;
+  const nouns = (window._words || []).filter(w => w.type === 'noun' && getGenus(w.word) && (lv === 'all' || w.level === lv));
+  const chapters = [...new Set(nouns.map(w => w.chapter).filter(Boolean))].sort(window.chapterCmp);
+  const sel = document.getElementById('as-chapter');
+  const cur = sel.value;
+  sel.innerHTML = '<option value="all">Alle</option>' + chapters.map(c => `<option value="${c}">${c}</option>`).join('');
+  sel.value = chapters.map(String).includes(String(cur)) ? cur : 'all';
+  window.artikelFilterUpdate();
 };
 
 window.openArtikelSetup = function() {
@@ -1764,6 +1797,7 @@ async function loadTextsByProgram() {
         chSel.innerHTML='<option value="all">Alle</option>'+bolumler.map(b=>`<option value="${b}">${b}</option>`).join('');
         window._allTexts = res.texts;
         window._textMode = 'texts';
+        window.updateTfChapters();
         renderTextList(res.texts);
       }
     } else {
@@ -1781,12 +1815,24 @@ async function loadTextsByProgram() {
         chSel.innerHTML='<option value="all">Alle</option>'+bolumler.map(b=>`<option value="${b}">${b}</option>`).join('');
         window._allTexts = res.sentences;
         window._textMode = 'sentences';
+        window.updateTfChapters();
         renderSentenceList(res.sentences);
       }
     }
   } catch(e) { toast('Fehler: '+e.message,false); }
 }
 window.loadTextsByProgram = loadTextsByProgram;
+
+// Seçilen Stufe'ye ait Kapitel'leri listele; seçili Kapitel yeni Stufe'de yoksa 'Alle'ye dön
+window.updateTfChapters = function() {
+  const lv = document.getElementById('tf-level').value;
+  const items = (window._allTexts || []).filter(t => lv === 'all' || t.Seviye === lv);
+  const bolumler = [...new Set(items.map(t => t.Bolum).filter(Boolean))].sort(window.chapterCmp);
+  const sel = document.getElementById('tf-chapter');
+  const cur = sel.value;
+  sel.innerHTML = '<option value="all">Alle</option>' + bolumler.map(b => `<option value="${b}">${b}</option>`).join('');
+  sel.value = bolumler.map(String).includes(String(cur)) ? cur : 'all';
+};
 
 window.updateTextFilter = async function() {
   const lv=document.getElementById('tf-level').value;
@@ -1796,14 +1842,6 @@ window.updateTextFilter = async function() {
     try {
       const res = await azureCall({ action: 'getSentencesByProgram', programAdi: program, seviye: lv, bolum: ch });
       if (res.success) {
-        // Seviye değişince bölüm listesini güncelle
-        if (ch === 'all') {
-          const bolumler=[...new Set(res.sentences.map(s=>s.Bolum).filter(Boolean))].sort((a,b)=>{
-            const na=String(a).match(/\d+/), nb=String(b).match(/\d+/);
-            return na&&nb?Number(na[0])-Number(nb[0]):String(a).localeCompare(String(b));
-          });
-          document.getElementById('tf-chapter').innerHTML='<option value="all">Alle</option>'+bolumler.map(b=>`<option value="${b}">${b}</option>`).join('');
-        }
         renderSentenceList(res.sentences);
       }
     } catch(e) {}
@@ -2588,7 +2626,7 @@ textarea{resize:vertical;min-height:54px}
   <div class="step-box">
     <div style="font-size:14px;font-weight:500;color:var(--txt);margin-bottom:10px"><i class="ti ti-filter" style="font-size:14px;vertical-align:-2px;margin-right:4px"></i>Filter</div>
     <span class="lbl">Niveau</span>
-    <select id="as-level" onchange="artikelFilterUpdate()">
+    <select id="as-level" onchange="artikelLevelChange()">
       <option value="all">Alle</option>
     </select>
     <span class="lbl" style="margin-top:8px">Kapitel</span>
@@ -2682,7 +2720,7 @@ textarea{resize:vertical;min-height:54px}
       <option value="adj">Adjektiv / Sonstige</option>
     </select>
     <span class="lbl" style="margin-top:8px">Niveau</span>
-    <select id="mi-seviye" onchange="masterPreviewUpdate()">
+    <select id="mi-seviye" onchange="masterSeviyeChange()">
       <option value="all">Alle</option>
     </select>
     <span class="lbl" style="margin-top:8px">Kapitel</span>
@@ -3010,7 +3048,7 @@ textarea{resize:vertical;min-height:54px}
       </select>
     </div>
     <div class="grid2">
-      <div><span class="lbl">Stufe</span><select id="tf-level" onchange="updateTextFilter()"><option value="all">Alle</option></select></div>
+      <div><span class="lbl">Stufe</span><select id="tf-level" onchange="updateTfChapters();updateTextFilter()"><option value="all">Alle</option></select></div>
       <div><span class="lbl">Kapitel</span><select id="tf-chapter" onchange="updateTextFilter()"><option value="all">Alle</option></select></div>
     </div>
     <div id="tf-list" style="margin-top:12px;display:flex;flex-direction:column;gap:8px"></div>
@@ -3027,7 +3065,7 @@ textarea{resize:vertical;min-height:54px}
     <div style="font-size:13px;color:var(--txt2);margin-bottom:6px">Lies den folgenden Text vor:</div>
     <div style="font-size:17px;line-height:1.8;color:var(--txt)" id="tt-content"></div>
     <!-- Türkçe çeviri -->
-    <div id="tt-translation" style="display:none;margin-top:10px;padding-top:10px;border-top:1px solid var(--brd);font-size:14px;color:var(--txt2);line-height:1.6"></div>
+    <div id="tt-translation" style="display:none;margin-top:10px;padding-top:10px;border-top:1px solid var(--brd);font-size:17px;color:var(--txt);line-height:1.8"></div>
     <!-- Dinleme butonları -->
     <div style="display:flex;gap:8px;margin-top:10px">
       <button class="btn sm" onclick="ttSpeak(1)" title="Vorlesen"><i class="ti ti-volume"></i></button>
