@@ -1845,6 +1845,13 @@ function renderSentenceList(sentences){
 
 const SPK_MARKS='●○■□▪▫◆◇▲△★☆';
 const SPK_COLORS=['#2563eb','#dc2626','#16a34a','#d97706','#9333ea','#0891b2'];
+// Texts.Icerik = Almanca bölüm + "--- Türkçe ---" ayracı + Türkçe çeviri
+window.splitTextTr=function(raw){
+  const t=String(raw||'');
+  const m=t.match(/[ \t]*[-–—=_*#]{2,}[ \t]*T[üu]rk(?:çe|ce|isch)[ \t]*[-–—=_*#]{2,}[ \t]*/i);
+  if(!m)return {de:t.trim(),tr:''};
+  return {de:t.slice(0,m.index).trim(),tr:t.slice(m.index+m[0].length).trim()};
+};
 window.cleanSpeakerText=function(t){return (t||'').replace(new RegExp('['+SPK_MARKS+']\\s*','g'),'').replace(/\s*\n+\s*/g,' ').trim();};
 window.renderSpeakerText=function(el,text){
   el.innerHTML='';
@@ -1880,7 +1887,7 @@ window.startSentenceView = function(idx) {
   if (trEl && ttCurrentText.Ceviri) {
     renderSpeakerText(trEl, ttCurrentText.Ceviri);
     trEl.style.display = 'block';
-  }
+  } else if (trEl) { trEl.style.display = 'none'; }
   document.getElementById('tt-result').classList.add('hidden');
   document.getElementById('tt-next-bar').style.display='none';
   document.getElementById('tt-playback').classList.add('hidden');
@@ -1895,13 +1902,16 @@ window.startTextTest = async function(id) {
   try {
     const res = await azureCall({ action: 'getText', id });
     if (res.success) {
+      const parts = window.splitTextTr(res.text.Icerik);
+      res.text.Icerik = parts.de;                       // sesli okuma ve telaffuz testi sadece Almanca bölümü kullanır
+      res.text.Ceviri = parts.tr || res.text.CeviriIcerik || '';
       ttCurrentText = res.text;
       document.getElementById('tt-title').textContent = res.text.Baslik;
       renderSpeakerText(document.getElementById('tt-content'), res.text.Icerik);
       // Türkçe çeviri (varsa)
       const trEl = document.getElementById('tt-translation');
       if (trEl) {
-        if (res.text.CeviriIcerik) { renderSpeakerText(trEl, res.text.CeviriIcerik); trEl.style.display='block'; }
+        if (res.text.Ceviri) { renderSpeakerText(trEl, res.text.Ceviri); trEl.style.display='block'; }
         else trEl.style.display='none';
       }
       document.getElementById('tt-result').classList.add('hidden');
