@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Fotoğraflar</title>
+<style>
+:root{--bg:#111;--c:#1d1d1f;--t:#eee;--m:#9a9aa0;--a:#4f8cff;--r:#ff5d5d}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--t);font:15px system-ui,sans-serif}
+header{display:flex;gap:8px;align-items:center;padding:10px 12px;background:var(--c);position:sticky;top:0;z-index:5}
+header h1{font-size:16px;margin:0;flex:1}button,.btn{background:var(--a);color:#fff;border:0;border-radius:8px;padding:8px 12px;font-size:14px;cursor:pointer}
+button.g{background:#333}button.r{background:var(--r)}input,select{width:100%;padding:10px;margin:6px 0;border-radius:8px;border:1px solid #333;background:#000;color:var(--t);font-size:15px}
+.box{max-width:420px;margin:8vh auto;padding:20px;background:var(--c);border-radius:12px}.m{color:var(--m)}.err{color:var(--r)}
+#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:3px;padding:3px}
+#grid img{width:100%;aspect-ratio:1;object-fit:cover;background:#222;cursor:pointer;display:block}
+#lb{position:fixed;inset:0;background:#000e;display:none;align-items:center;justify-content:center;z-index:10}#lb img{max-width:100%;max-height:100%}
+#lb .x{position:absolute;top:10px;right:12px}
+.card{background:var(--c);border-radius:10px;padding:12px;margin:10px}.row{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.pp{display:inline-block;width:64px;text-align:center;font-size:11px;margin:3px;cursor:pointer;border:2px solid transparent;border-radius:8px;padding:2px}
+.pp.s{border-color:var(--a)}.pp img{width:56px;height:56px;border-radius:50%;object-fit:cover}.hide{display:none!important}
+.chip{background:#2a2a2e;border-radius:12px;padding:3px 8px;font-size:12px}
+</style></head><body>
+<div id="auth" class="box hide">
+  <h2 id="atitle">Giriş</h2>
+  <div id="regf" class="hide"><input id="ad" placeholder="Adın"></div>
+  <input id="em" type="email" placeholder="E-posta" autocomplete="username">
+  <input id="pw" type="password" placeholder="Parola (en az 8 karakter)" autocomplete="current-password">
+  <button id="go" style="width:100%">Devam</button>
+  <p id="aerr" class="err"></p><p class="m" id="aalt"></p>
+</div>
+<div id="wait" class="box hide"><h2>Onay bekleniyor</h2><p class="m">Kaydın alındı. Yönetici seni bir kişiyle eşleştirip onaylayınca fotoğrafların burada görünecek.</p><button class="g" onclick="chpw()">Parolayı değiştir</button> <button class="g" onclick="logout()">Çıkış</button></div>
+<div id="app" class="hide">
+  <header><h1>Fotoğraflar</h1><label class="btn">Yükle<input id="file" type="file" accept="image/*" multiple hidden></label>
+    <button id="adminb" class="g hide" onclick="toggleAdmin()">Yönetim</button><button class="g" onclick="chpw()">Parola</button><button class="g" onclick="logout()">Çıkış</button></header>
+  <div id="up" class="m" style="padding:4px 12px"></div>
+  <div id="grid"></div><div style="text-align:center;padding:12px"><button id="more" class="g hide">Daha fazla</button></div>
+  <div id="admin" class="hide"></div>
+</div>
+<div id="lb" onclick="this.style.display='none'"><button class="x g">✕</button><img id="lbi"></div>
+<script>
+const B=location.pathname.replace(/\/$/,'').replace(/\/index\.html$/,'');
+const $=i=>document.getElementById(i);let me=null,mode='login',off=0,total=0,P=[];
+const api=async(p,o)=>{const r=await fetch(B+'/api/'+p,o);let j={};try{j=await r.json()}catch{}if(!r.ok)throw Object.assign(new Error(j.error||r.status),{st:r.status});return j};
+const post=(p,b)=>api(p,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});
+function show(id){for(const x of['auth','wait','app'])$(x).classList.toggle('hide',x!==id)}
+function authMode(m){mode=m;$('atitle').textContent=m==='login'?'Giriş':'Kayıt ol';$('go').textContent=m==='login'?'Giriş yap':'Kayıt ol';$('regf').classList.toggle('hide',m==='login');
+ $('aalt').innerHTML=m==='login'?'Hesabın yok mu? <a href="#" onclick="authMode(\'reg\');return false">Kayıt ol</a>':'Zaten hesabın var mı? <a href="#" onclick="authMode(\'login\');return false">Giriş yap</a>';$('aerr').textContent=''}
+$('go').onclick=async()=>{try{const b={email:$('em').value,password:$('pw').value};if(mode==='reg'){b.ad=$('ad').value}
+ const r=await post(mode==='reg'?'register':'login',b);me=r.user;history.replaceState(0,'',B+'/');start()}catch(e){$('aerr').textContent=e.message}};
+async function chpw(){const o=prompt('Eski (ya da yöneticinin verdiği geçici) parola:');if(!o)return;const n=prompt('Yeni parola (en az 8 karakter):');if(!n)return;
+ try{await post('password',{old:o,new:n});alert('Parola değişti.')}catch(e){alert(e.message)}}
+async function logout(){await post('logout',{});location.href=B+'/'}
+async function init(){try{me=(await api('me')).user;start()}catch{show('auth');authMode('login')}}
+function start(){if(me.durum!=='onayli'&&!me.admin){show('wait');return}show('app');$('adminb').classList.toggle('hide',!me.admin);off=0;$('grid').innerHTML='';load()}
+async function load(){const r=await api('photos?offset='+off+'&limit=60');total=r.total;for(const id of r.items){const i=new Image();i.loading='lazy';i.src=B+'/api/img/'+id+'?size=thumbnail';i.onclick=()=>{$('lbi').src=B+'/api/img/'+id+'?size=preview';$('lb').style.display='flex'};$('grid').appendChild(i)}
+ off+=r.items.length;$('more').classList.toggle('hide',off>=total);if(!total)$('grid').innerHTML='<p class="m" style="padding:16px">Henüz görüntülenecek fotoğraf yok.</p>'}
+$('more').onclick=load;
+$('file').onchange=async e=>{const fs=[...e.target.files];if(!fs.length)return;let n=0,bad=[];
+ for(const f of fs){$('up').textContent='Yükleniyor '+(++n)+'/'+fs.length+' …';const fd=new FormData();fd.append('lm_'+f.name,f.lastModified);fd.append('files',f,f.name);
+  try{const r=await fetch(B+'/api/upload',{method:'POST',body:fd});const j=await r.json();if(!r.ok||(j.fail&&j.fail.length))bad.push(f.name)}catch{bad.push(f.name)}}
+ $('up').textContent=bad.length?'Yüklenemedi: '+bad.join(', '):'Yüklendi ✓';e.target.value='';off=0;$('grid').innerHTML='';load()};
+// ---- yönetim ----
+let sel=new Set();
+function toggleAdmin(){const a=$('admin');if(a.classList.contains('hide')){a.classList.remove('hide');$('grid').classList.add('hide');$('more').classList.add('hide');adminLoad()}else{a.classList.add('hide');$('grid').classList.remove('hide')}}
+const nm=id=>{const p=P.find(x=>x.id===id);return p?(p.name||'(isimsiz '+id.slice(0,4)+')'):id.slice(0,6)};
+function picker(onOk){sel=new Set();const d=document.createElement('div');d.className='card';
+ d.innerHTML='<b>Kişi(ler) seç</b><div style="max-height:45vh;overflow:auto">'+[...P].sort((a,b)=>(b.name?1:0)-(a.name?1:0)).map(p=>`<span class="pp" data-id="${p.id}"><img loading="lazy" src="${B}/api/admin/person/${p.id}"><br>${(p.name||'?').replace(/</g,'&lt;')}</span>`).join('')+'</div><div class="row"><button class="ok">Tamam</button><button class="g cx">İptal</button></div>';
+ d.querySelectorAll('.pp').forEach(s=>s.onclick=()=>{const i=s.dataset.id;sel.has(i)?sel.delete(i):sel.add(i);s.classList.toggle('s')});
+ d.querySelector('.cx').onclick=()=>d.remove();d.querySelector('.ok').onclick=()=>{if(sel.size){onOk([...sel]);d.remove()}};$('admin').prepend(d);d.scrollIntoView()}
+async function adminLoad(){let r;try{r=await api('admin/users')}catch(e){$('admin').innerHTML='<div class="card err">Yönetim yüklenemedi: '+esc(e.message)+'<br><span class="m">Sunucuda: journalctl -u foto -n 15 --no-pager</span></div>';return}P=r.people;const a=$('admin');
+ a.innerHTML='';r.users.sort((x,y)=>(y.durum==='bekliyor')-(x.durum==='bekliyor')||x.id-y.id);
+ for(const u of r.users){const d=document.createElement('div');d.className='card';
+  d.innerHTML=`<b>${esc(u.ad)}</b> <span class="m">${esc(u.email)}</span> <span class="chip">${u.durum}${u.admin?' · yönetici':''}</span>
+  <div class="m">Eşleşen kişi: ${u.personId?esc(nm(u.personId)):'<i>yok</i>'}</div>
+  <div>${u.rules.map(k=>`<span class="chip">${esc(k.etiket||'')} ${k.ids.map(i=>esc(nm(i))).join(' + ')} <a href="#" onclick="delRule(${k.id});return false">✕</a></span>`).join(' ')}</div>
+  <div class="row" style="margin-top:8px"><button class="g" data-a="person">Kişiyle eşle</button><button class="g" data-a="rule">Kural ekle</button>
+  ${u.admin?'':`<button data-a="ok">Onayla</button><button class="g" data-a="pw">Parola sıfırla</button><button class="g" data-a="off">Kapat</button><button class="r" data-a="del">Sil</button>`}</div>`;
+  d.querySelector('[data-a=person]').onclick=()=>picker(async ids=>{await post('admin/user',{id:u.id,personId:ids[0]});adminLoad()});
+  d.querySelector('[data-a=rule]').onclick=()=>picker(async ids=>{await post('admin/rule',{userId:u.id,ids,etiket:ids.length>1?'Birlikte':'Kişi'});adminLoad()});
+  if(!u.admin){d.querySelector('[data-a=ok]').onclick=async()=>{await post('admin/user',{id:u.id,durum:'onayli'});adminLoad()};d.querySelector('[data-a=off]').onclick=async()=>{await post('admin/user',{id:u.id,durum:'kapali'});adminLoad()};d.querySelector('[data-a=pw]').onclick=async()=>{if(confirm(u.ad+' için geçici parola üretilsin mi? Eski parola geçersiz olur.')){const r=await post('admin/user/reset',{id:u.id});prompt('Geçici parola (kişiye ilet, kendisi sonra değiştirsin):',r.password)}};d.querySelector('[data-a=del]').onclick=async()=>{if(confirm(u.ad+' ('+u.email+') silinsin mi? Immich\'teki fotoğraflar silinmez.')){await post('admin/user/delete',{id:u.id});adminLoad()}}}
+  a.appendChild(d)}}
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+async function delRule(id){await post('admin/rule/delete',{id});adminLoad()}
+init();
+</script></body></html>
